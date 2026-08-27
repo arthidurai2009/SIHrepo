@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+httpx
+python-dotenv
+sqlalchemy[asyncio]
+asyncpg
+aiosqlite
+alembic
+pydantic
+python-multipart
+twilio

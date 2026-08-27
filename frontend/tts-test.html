@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TTS Indian Voice Test</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; padding: 2rem; }
+    #voice-banner { display:none; background:#ffdddd; color:#900; padding:1rem; font-size:1.25rem; font-weight:700; margin-bottom:1rem; }
+    .controls { display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem; }
+    button { padding:0.5rem 0.75rem; font-size:1rem; }
+    #voices { width:100%; max-width:600px; margin-top:0.5rem; }
+    .hint { color:#666; margin-top:0.5rem }
+  </style>
+</head>
+<body>
+  <h1>TTS Indian Voice Test</h1>
+  <div id="voice-banner"></div>
+
+  <div class="controls">
+    <button id="btn-ta">Speak Tamil (ta-IN)</button>
+    <button id="btn-hi">Speak Hindi (hi-IN)</button>
+    <button id="btn-ml">Speak Malayalam (ml-IN)</button>
+    <button id="btn-en">Speak English (en-US)</button>
+    <button id="btn-es">Speak Spanish (es-ES)</button>
+    <button id="btn-refresh">Refresh Voices</button>
+  </div>
+
+  <select id="voices" size="6" aria-label="Available voices"></select>
+  <div class="hint">Open DevTools Console to see voice discovery logs. If no Indian voices appear, try updating Chrome/OS language packs.</div>
+
+  <script>
+    // Step 1: Global voice cache
+    let voiceList = [];
+
+    function populateVoiceSelect() {
+      const sel = document.getElementById('voices');
+      sel.innerHTML = '';
+      voiceList.forEach((v, i) => {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = `${v.name} — ${v.lang}`;
+        sel.appendChild(opt);
+      });
+      if (voiceList.length === 0) {
+        const opt = document.createElement('option'); opt.textContent = 'No voices found yet'; sel.appendChild(opt);
+      }
+    }
+
+    function loadVoices() {
+      return new Promise((resolve) => {
+        const interval = setInterval(() => {
+          const voices = window.speechSynthesis.getVoices();
+          if (voices.length > 0) {
+            voiceList = voices;
+            clearInterval(interval);
+            console.log('Voices loaded', voices);
+            populateVoiceSelect();
+            resolve(voices);
+          }
+        }, 200);
+        // Safety timeout after 3 seconds
+        setTimeout(() => {
+          clearInterval(interval);
+          voiceList = window.speechSynthesis.getVoices() || [];
+          console.warn('Voice load timeout — using whatever is available', voiceList);
+          populateVoiceSelect();
+          resolve(voiceList);
+        }, 3000);
+      });
+    }
+
+    // Step 2: The Indian Voice Hunter
+    function findBestVoice(langBase) {
+      // langBase = 'ta', 'hi', 'ml', 'es', 'en'
+      const langMap = {
+        'ta': { locales: ['ta-IN', 'ta'], keywords: ['Tamil', 'தமிழ்', 'Kumar', 'Lekha'] },
+        'hi': { locales: ['hi-IN', 'hi'], keywords: ['Hindi', 'हिन्दी', 'Harika'] },
+        'ml': { locales: ['ml-IN', 'ml'], keywords: ['Malayalam', 'മലയാളം', 'Sachin'] },
+        'es': { locales: ['es-ES', 'es'], keywords: ['Spanish', 'Español'] },
+        'en': { locales: ['en-US', 'en-GB', 'en'], keywords: ['Google UK', 'Microsoft David'] }
+      };
+
+      const config = langMap[langBase] || langMap['en'];
+
+      // Try 1: Exact locale match
+      for (let loc of config.locales) {
+        const found = voiceList.find(v => v.lang && v.lang.toLowerCase().startsWith(loc.toLowerCase()));
+        if (found) return found;
+      }
+
+      // Try 2: Keyword match in voice name
+      for (let keyword of config.keywords) {
+        const found = voiceList.find(v => v.name && v.name.toLowerCase().includes(keyword.toLowerCase()));
+        if (found) return found;
+      }
+
+      // Try 3: broader-language match
+      for (let v of voiceList) {
+        if (v.lang && v.lang.toLowerCase().startsWith(config.locales[1].toLowerCase())) return v;
+      }
+
+      // No specific voice found
+      return null;
+    }
+
+    // Step 3: Speak Function (with debug logs)
+    async function speakIndianAlert(langBase) {
+      // Load voices if empty
+      if (voiceList.length === 0) await loadVoices();
+
+      const translations = {
+        'ta': { text: 'நிலச்சரிவு ஆபத்து! உடனே வெளியேறுங்கள்.', locale: 'ta-IN' },
+        'hi': { text: 'भूस्खलन का खतरा! तुरंत बाहर निकलें।', locale: 'hi-IN' },
+        'ml': { text: 'ഉരുൾപൊട്ടൽ അപകടം! ഉടൻ പുറത്തുകടക്കുക.', locale: 'ml-IN' },
+        'es': { text: '¡Peligro de deslizamiento! Evacúe ahora.', locale: 'es-ES' },
+        'en': { text: 'Landslide danger! Evacuate now.', locale: 'en-US' }
+      };
+
+      const data = translations[langBase] || translations['en'];
+
+      // Show on screen (User reads this if audio fails)
+      const banner = document.getElementById('voice-banner');
+      banner.innerText = data.text;
+      banner.style.display = 'block';
+
+      // Prepare speech
+      const utterance = new SpeechSynthesisUtterance(data.text);
+      utterance.lang = data.locale;
+      utterance.rate = 0.85; // Slower for clarity
+      utterance.pitch = 1;
+
+      // Find the best Indian voice
+      const selectedVoice = findBestVoice(langBase);
+      if (selectedVoice) {
+        console.log(`✅ Found voice for ${langBase}:`, selectedVoice.name, selectedVoice.lang);
+        utterance.voice = selectedVoice;
+      } else {
+        console.warn(`⚠️ No specific voice for ${langBase}. Using default with locale ${data.locale}`);
+      }
+
+      // CRITICAL: Cancel any ongoing speech to prevent overlap
+      window.speechSynthesis.cancel();
+
+      // Speak
+      window.speechSynthesis.speak(utterance);
+    }
+
+    // Wire up UI
+    document.addEventListener('DOMContentLoaded', () => {
+      loadVoices();
+      document.getElementById('btn-ta').addEventListener('click', () => speakIndianAlert('ta'));
+      document.getElementById('btn-hi').addEventListener('click', () => speakIndianAlert('hi'));
+      document.getElementById('btn-ml').addEventListener('click', () => speakIndianAlert('ml'));
+      document.getElementById('btn-en').addEventListener('click', () => speakIndianAlert('en'));
+      document.getElementById('btn-es').addEventListener('click', () => speakIndianAlert('es'));
+      document.getElementById('btn-refresh').addEventListener('click', () => loadVoices());
+
+      // Also refresh the select when voiceschanged event fires
+      if ('onvoiceschanged' in window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = () => { voiceList = window.speechSynthesis.getVoices(); populateVoiceSelect(); console.log('voiceschanged event fired'); };
+      }
+    });
+  </script>
+</body>
+</html>
